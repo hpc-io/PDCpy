@@ -307,3 +307,19 @@ cdef extern from "pdc_id_pkg.h":
 #    #They will need to accept a function pointer directly and an arbitrary void* argument to pass to the function
 #    perr_t PDCobj_transform_register(char *func, pdcid_t obj_id, int current_state, int next_state, pdc_obj_transform_t op_type, pdc_data_movement_t when) #?
 #    perr_t PDCbuf_map_transform_register(char *func, void *buf, pdcid_t src_region_id, pdcid_t dest_object_id, pdcid_t dest_region_id, int current_state, int next_state, pdc_data_movement_t when) #?
+
+# In-flight transformations (PDC TF) and region analysis (PDC AN). These need a
+# PDC build that ships pdc_tf.h and pdc_an.h.
+cdef extern from "pdc_tf.h":
+    pdcid_t PDCtf_dg_json_create(char *json_filepath)
+    perr_t PDCtf_close_dg(pdcid_t dg_id)
+    perr_t PDCtf_attach_to_region(pdcid_t dg_id, pdcid_t obj_id, pdcid_t remote_reg, char *client_state, char *store_state)
+    perr_t PDCtf_attach_to_obj(pdcid_t dg_id, pdcid_t obj_id, char *client_state, char *store_state)
+    perr_t PDCtf_attach_to_objs(pdcid_t dg_id, pdcid_t *obj_ids, int num_ids, char *client_state, char *store_state)
+    void PDCtf_print_dg(pdcid_t dg_id, bint write_to_file)
+    void PDCtf_print_exec_path(pdcid_t dg_id, char *cur_state, char *desired_state)
+
+cdef extern from "pdc_an.h":
+    pdcid_t PDCan_dg_json_create(char *json_filepath)
+    perr_t PDCan_close_dg(pdcid_t dg_id)
+    perr_t PDCan_attach_to_region(pdcid_t dg_id, char *state_name, pdcid_t obj_id, pdcid_t region)
