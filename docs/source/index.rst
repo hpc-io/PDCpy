@@ -269,9 +269,46 @@ Here is a full program that performs the previous query:
 
             Number of hits in the result.
             If you *only* want the number of hits, use :func:`query.get_num_hits`
-      
-      
-      
+
+
+
+
+Transformations and Analysis
+============================
+
+These wrap PDC's in-flight transformation (PDC TF) and region analysis (PDC AN) APIs, and need a PDC build
+that includes them.
+
+A :class:`pdc.TransformGraph` routes an object's data through a graph of functions, for example compression,
+on its way to storage and back, so reads return what was written.
+An :class:`pdc.AnalysisGraph` derives new objects from existing ones on the server: attach the graph's input
+and output states to object regions, write the inputs, and read the output like any other object.
+Both are loaded from a JSON file that must be readable at the same path on the server.
+See the PDC documentation for the JSON formats and the built-in functions.
+
+.. code-block:: python
+   :linenos:
+
+   import pdc
+   import numpy as np
+
+   with pdc.ServerContext():
+      pdc.init()
+      cont = pdc.Container('fields')
+      floats = pdc.Object.Properties(dims=(100,), type=pdc.Type.FLOAT)
+      vx, vy, vz = (cont.create_object(name, floats) for name in ('vx', 'vy', 'vz'))
+      mag = cont.create_object('magnitude', pdc.Object.Properties(dims=(100,), type=pdc.Type.DOUBLE))
+
+      with pdc.AnalysisGraph('vector_magnitude.json') as graph:
+         for state, obj in (('vx', vx), ('vy', vy), ('vz', vz), ('magnitude', mag)):
+            graph.attach(state, obj)
+         for obj in (vx, vy, vz):
+            obj.set_data(np.random.rand(100).astype(np.float32)).wait()
+         magnitude = mag.get_data().wait()
+
+.. automodule:: pdc
+   :noindex:
+   :members: TransformGraph, AnalysisGraph
 
 Indices and tables
 ==================
