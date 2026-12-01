@@ -50,16 +50,16 @@ def plus_one_graph(directory, lib):
     })
 
 
-def sum_graph(directory, lib, trigger='eager', log=None):
+def sum_graph(directory, lib, trigger='eager', log=None, persistence='persistent'):
     '''total = a + b'''
     params = {'params': str(log)} if log else {}
     return write_json(directory, {
-        'name': f'sum_{trigger}',
+        'name': f'sum_{trigger}_{persistence}',
         'lib_path': lib,
         'states': [
             {'name': 'a', 'persistence': 'persistent'},
             {'name': 'b', 'persistence': 'persistent'},
-            {'name': 'total', 'persistence': 'persistent', 'trigger': trigger},
+            {'name': 'total', 'persistence': persistence, 'trigger': trigger},
         ],
         'transformations': [
             {'name': 'test_sum', 'device': 'CPU', 'location': 'external',
@@ -237,6 +237,31 @@ def test_analysis_over_existing_data(tmp_path, funcs_lib):
         for state, obj in (('a', a), ('b', b), ('total', total)):
             graph.attach(state, obj)
         assert np.array_equal(total.get_data().wait(), np.arange(8, dtype=np.int32) + 5)
+
+
+def test_analysis_view(tmp_path, funcs_lib):
+    '''A transient lazy output is a view: recomputed on every read, never stored.'''
+    log = tmp_path / 'calls.log'
+    a, b, total = int_objects('an_view_a', 'an_view_b', 'an_view_total')
+    path = sum_graph(tmp_path, funcs_lib, trigger='lazy', log=log, persistence='transient')
+    with AnalysisGraph(path) as graph:
+        for state, obj in (('a', a), ('b', b), ('total', total)):
+            graph.attach(state, obj)
+        a.set_data(np.arange(8, dtype=np.int32)).wait()
+        b.set_data(np.full(8, 10, dtype=np.int32)).wait()
+        assert calls(log) == []
+        assert np.array_equal(total.get_data().wait(), np.arange(8, dtype=np.int32) + 10)
+        a.set_data(np.zeros(8, dtype=np.int32)).wait()
+        assert np.array_equal(total.get_data().wait(), np.full(8, 10, dtype=np.int32))
+        assert calls(log) == ['test_sum', 'test_sum']
+
+
+def test_analysis_transient_eager_output_cannot_be_attached(tmp_path, funcs_lib):
+    (obj,) = int_objects('an_transient_eager')
+    path = sum_graph(tmp_path, funcs_lib, trigger='eager', persistence='transient')
+    with AnalysisGraph(path) as graph:
+        with pytest.raises(PDCError, match="state 'total'"):
+            graph.attach('total', obj)
 
 
 def test_analysis_unknown_state(tmp_path, funcs_lib):

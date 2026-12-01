@@ -211,6 +211,8 @@ class AnalysisGraph(_Graph):
       its inputs are written (``eager``) or when it is first read (``lazy``), and stores it like any
       other object, so the client reads the result with :meth:`Object.get_data`.  There is no
       separate call to run the graph.
+    | A ``transient`` output with a ``lazy`` trigger is a view: it is attached and read the same way, but
+      the server recomputes it from the current inputs on every read and never stores it.
     |
     | The JSON file, and any shared library it names in ``lib_path``, must be readable at the same path on
       the server. Relative paths are made absolute.
