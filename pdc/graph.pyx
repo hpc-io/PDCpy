@@ -11,9 +11,6 @@ cimport pdc.cpdc as cpdc
 from cpython.mem cimport PyMem_Free as free
 
 
-_FAIL_ID = 0xFFFFFFFFFFFFFFFF
-
-
 def _encode_path(path) -> bytes:
     checktype(path, 'graph path', str, os.PathLike)
     # The server re-opens the same path, and its working directory may differ.
@@ -49,8 +46,7 @@ class _Graph:
         cpath = _encode_path(path)
         self.path = os.path.abspath(path)
         self._id = self._create(cpath)
-        # PDCtf_dg_json_create's error path returns FAIL cast to pdcid_t rather than 0.
-        if self._id == 0 or self._id == _FAIL_ID:
+        if self._id == 0:
             raise PDCError(
                 f'could not load {kind} graph {self.path!r}: the file is unreadable, the JSON is invalid, '
                 'or it names a function this PDC build does not provide (see the PDC log)'
@@ -108,7 +104,7 @@ class TransformGraph(_Graph):
 
     :param path: path to the graph's JSON file
     :raises PDCError: if the graph cannot be loaded, for example because it names a built-in function
-        that was not compiled into PDC.  Some PDC versions abort the process instead.
+        that was not compiled into PDC
     '''
 
     def __init__(self, path):
@@ -220,9 +216,6 @@ class AnalysisGraph(_Graph):
       the server. Relative paths are made absolute.
     | See the PDC documentation (pdc_an_docs) for the JSON format and the built-in transformations.
 
-    | Keep the graph open until you have finished reading the attached regions: with current PDC versions,
-      transferring a region attached to a closed analysis graph crashes the client.
-
     Usage::
 
         with pdc.AnalysisGraph('vector_magnitude.json') as graph:
@@ -230,7 +223,7 @@ class AnalysisGraph(_Graph):
                 graph.attach(state, obj)
             for obj, data in ((vx, x), (vy, y), (vz, z)):
                 obj.set_data(data).wait()
-            magnitude = mag.get_data().wait()
+        magnitude = mag.get_data().wait()
 
     :param path: path to the graph's JSON file
     :raises PDCError: if the graph cannot be loaded

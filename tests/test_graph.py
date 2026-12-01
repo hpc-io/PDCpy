@@ -158,9 +158,6 @@ def test_transform_builtin_zfp(tmp_path):
 
 
 # Analysis graphs (PDC AN)
-# Each test reads the outputs before closing the graph: with PDC's current
-# analysis code, a transfer of an attached region after PDCan_close_dg crashes
-# the client.
 
 @pytest.mark.parametrize('trigger', ['eager', 'lazy'])
 def test_analysis_sum(tmp_path, funcs_lib, trigger):
@@ -220,6 +217,28 @@ def test_analysis_builtin_vector_magnitude(tmp_path):
         assert np.allclose(magnitude.get_data().wait(), expected)
 
 
+def test_analysis_read_after_close(tmp_path, funcs_lib):
+    a, b, total = int_objects('an_closed_a', 'an_closed_b', 'an_closed_total')
+    with AnalysisGraph(sum_graph(tmp_path, funcs_lib)) as graph:
+        for state, obj in (('a', a), ('b', b), ('total', total)):
+            graph.attach(state, obj)
+        a.set_data(np.arange(8, dtype=np.int32)).wait()
+        b.set_data(np.arange(8, dtype=np.int32)).wait()
+    assert np.array_equal(total.get_data().wait(), np.arange(8, dtype=np.int32) * 2)
+    assert np.array_equal(a.get_data().wait(), np.arange(8, dtype=np.int32))
+
+
+def test_analysis_over_existing_data(tmp_path, funcs_lib):
+    '''Inputs written before the graph exists, then the output is read: the server computes it then.'''
+    a, b, total = int_objects('an_late_a', 'an_late_b', 'an_late_total')
+    a.set_data(np.arange(8, dtype=np.int32)).wait()
+    b.set_data(np.full(8, 5, dtype=np.int32)).wait()
+    with AnalysisGraph(sum_graph(tmp_path, funcs_lib, trigger='lazy')) as graph:
+        for state, obj in (('a', a), ('b', b), ('total', total)):
+            graph.attach(state, obj)
+        assert np.array_equal(total.get_data().wait(), np.arange(8, dtype=np.int32) + 5)
+
+
 def test_analysis_unknown_state(tmp_path, funcs_lib):
     (obj,) = int_objects('an_unknown')
     with AnalysisGraph(sum_graph(tmp_path, funcs_lib)) as graph:
@@ -229,20 +248,29 @@ def test_analysis_unknown_state(tmp_path, funcs_lib):
 
 # Loading, closing and argument checks for both graph types
 
-# Only AnalysisGraph: PDC's PDCtf_dg_json_create currently aborts the process
-# when a transformation graph fails to load, instead of returning 0.
-def test_load_errors(tmp_path):
+@pytest.mark.parametrize('graph_type', [TransformGraph, AnalysisGraph])
+def test_load_errors(tmp_path, graph_type):
     with pytest.raises(PDCError, match='could not load'):
-        AnalysisGraph(tmp_path / 'missing.json')
+        graph_type(tmp_path / 'missing.json')
     bad = tmp_path / 'bad.json'
     bad.write_text('{not json')
     with pytest.raises(PDCError, match='could not load'):
-        AnalysisGraph(bad)
+        graph_type(bad)
 
 
 def test_unknown_builtin_fails_to_load(tmp_path):
-    path = write_json(tmp_path, {
-        'name': 'unknown',
+    transform = write_json(tmp_path, {
+        'name': 'unknown_tf',
+        'states': [{'name': 'x'}, {'name': 'y'}],
+        'functions': [
+            {'name': 'no_such_function', 'device': 'CPU', 'location': 'builtin',
+             'input_state': 'x', 'output_state': 'y'},
+            {'name': 'no_such_function_inverse', 'device': 'CPU', 'location': 'builtin',
+             'input_state': 'y', 'output_state': 'x'},
+        ],
+    })
+    analysis = write_json(tmp_path, {
+        'name': 'unknown_an',
         'states': [{'name': 'x', 'persistence': 'persistent'}, {'name': 'y', 'persistence': 'persistent'}],
         'transformations': [
             {'name': 'no_such_function', 'device': 'CPU', 'location': 'builtin',
@@ -250,7 +278,9 @@ def test_unknown_builtin_fails_to_load(tmp_path):
         ],
     })
     with pytest.raises(PDCError, match='could not load'):
-        AnalysisGraph(path)
+        TransformGraph(transform)
+    with pytest.raises(PDCError, match='could not load'):
+        AnalysisGraph(analysis)
 
 
 def test_relative_path_is_made_absolute(tmp_path, funcs_lib, monkeypatch):
